@@ -21,6 +21,44 @@ const upload = multer({
     }
 });
 
+// WORLD TIME
+function getWorldTime(timeZone) {
+    const now = new Date();
+
+    let zone = "UTC";
+
+    try {
+        if (typeof timeZone === "string" && timeZone.length < 100) {
+            new Intl.DateTimeFormat("en-US", {
+                timeZone
+            }).format(now);
+
+            zone = timeZone;
+        }
+    } catch {
+        zone = "UTC";
+    }
+
+    const formatter = new Intl.DateTimeFormat("ru-RU", {
+        timeZone: zone,
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+        timeZoneName: "long"
+    });
+
+    return {
+        date: formatter.format(now),
+        timeZone: zone,
+        timestamp: now.toISOString()
+    };
+}
+
 app.post("/chat", upload.array("files", 5), async (req, res) => {
     try {
         const message = req.body.message;
@@ -31,7 +69,10 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
             });
         }
 
-        // Получаем историю переписки
+        // WORLD TIME
+        const worldTime = getWorldTime(req.body.timeZone);
+
+        // История переписки
         let history = [];
 
         if (req.body.history) {
@@ -48,7 +89,6 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
             history = [];
         }
 
-        // Оставляем только последние 30 сообщений
         history = history.slice(-30).filter(item =>
             item &&
             ["user", "model"].includes(item.role) &&
@@ -60,10 +100,9 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
             parts: [{ text: item.text }]
         }));
 
-        // Текущее сообщение
         const parts = [{ text: message }];
 
-        // Обрабатываем вложения
+        // Обработка вложений
         for (const file of req.files || []) {
             const mime = file.mimetype || "";
 
@@ -74,6 +113,7 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
                         data: file.buffer.toString("base64")
                     }
                 });
+
             } else if (
                 mime.startsWith("text/") ||
                 /\.(txt|md|csv|json)$/i.test(file.originalname)
@@ -85,6 +125,7 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
                         ":\n" +
                         file.buffer.toString("utf8").slice(0, 50000)
                 });
+
             } else {
                 parts.push({
                     text:
@@ -103,11 +144,35 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 
         const response = await ai.models.generateContent({
             model: "gemini-3.5-flash-lite",
-            contents
+
+            contents,
+
+            config: {
+                systemInstruction: `
+Ты cheeseAI — дружелюбный ИИ-помощник.
+
+ТЕКУЩАЯ ДАТА И ВРЕМЯ:
+
+Дата и время пользователя: ${worldTime.date}
+Часовой пояс: ${worldTime.timeZone}
+Точное время UTC: ${worldTime.timestamp}
+
+Правила:
+1. Используй эти данные, когда спрашивают дату или время.
+2. Правильно называй день недели.
+3. Не придумывай дату и время.
+4. Учитывай часовой пояс пользователя.
+5. Не утверждай, что знаешь время другого города,
+   если для него не предоставлен часовой пояс.
+6. Если спрашивают сегодняшнюю дату, используй
+   предоставленные данные, а не свои старые знания.
+`
+            }
         });
 
         res.json({
-            reply: response.text
+            reply: response.text,
+            worldTime
         });
 
     } catch (error) {
@@ -120,11 +185,11 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 });
 
 app.get("/", (req, res) => {
-    res.send("cheeseAI 2.0 server is running!");
+    res.send("cheeseAI 2.1 server is running! 🧀");
 });
 
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
-    console.log("cheeseAI 2.0 запущен!");
+    console.log("cheeseAI 2.1 запущен!");
 });
