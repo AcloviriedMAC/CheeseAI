@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>cheeseAI 2.0</title>
+<title>cheeseAI 2.1</title>
 
 <style>
 * { box-sizing: border-box; }
@@ -18,10 +18,7 @@ body {
     overflow: hidden;
 }
 
-.app {
-    display: flex;
-    height: 100vh;
-}
+.app { display: flex; height: 100vh; }
 
 .sidebar {
     width: 250px;
@@ -32,11 +29,7 @@ body {
     flex-shrink: 0;
 }
 
-.logo {
-    font-size: 23px;
-    font-weight: bold;
-    margin-bottom: 5px;
-}
+.logo { font-size: 23px; font-weight: bold; margin-bottom: 5px; }
 
 .version {
     color: #e9b949;
@@ -80,10 +73,7 @@ body {
     padding: 0 20px;
 }
 
-.top-logo {
-    font-size: 19px;
-    font-weight: bold;
-}
+.top-logo { font-size: 19px; font-weight: bold; }
 
 select {
     background: #303030;
@@ -106,10 +96,7 @@ select {
     max-width: 500px;
 }
 
-.welcome h1 {
-    font-size: 32px;
-}
-
+.welcome h1 { font-size: 32px; }
 .welcome p { color: #aaa; }
 
 .message {
@@ -122,13 +109,8 @@ select {
     overflow-wrap: anywhere;
 }
 
-.user {
-    background: #303030;
-}
-
-.ai {
-    background: #252525;
-}
+.user { background: #303030; }
+.ai { background: #252525; }
 
 .message img {
     max-width: 100%;
@@ -138,9 +120,7 @@ select {
     margin-top: 10px;
 }
 
-.bottom {
-    padding: 12px 15px 18px;
-}
+.bottom { padding: 12px 15px 18px; }
 
 .input-area {
     max-width: 800px;
@@ -163,11 +143,7 @@ select {
     min-height: 42px;
 }
 
-.actions {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-}
+.actions { display: flex; align-items: center; gap: 9px; }
 
 .action-btn {
     background: #444;
@@ -185,9 +161,7 @@ select {
     font-weight: bold;
 }
 
-.send-btn:disabled {
-    opacity: .5;
-}
+.send-btn:disabled { opacity: .5; }
 
 .note {
     text-align: center;
@@ -251,15 +225,18 @@ select {
 
     .logo { font-size: 17px; }
     .version { font-size: 8px; }
+
     .new-chat {
         font-size: 0;
         width: 48px;
         text-align: center;
     }
+
     .new-chat::before {
         content: "+";
         font-size: 23px;
     }
+
     .history-title { display: none; }
     .topbar { padding: 0 10px; }
     select { max-width: 145px; font-size: 11px; }
@@ -272,7 +249,7 @@ select {
 
 <aside class="sidebar">
     <div class="logo">🧀 cheeseAI</div>
-    <div class="version">VERSION 2.0</div>
+    <div class="version">VERSION 2.1</div>
     <button class="new-chat" onclick="newChat()">＋ New chat</button>
     <div class="history-title" id="historyLabel">History</div>
 </aside>
@@ -446,6 +423,18 @@ const translations = {
 
 let selectedFiles = [];
 
+// История текущего чата
+let conversationHistory = [];
+
+// Определяем часовой пояс устройства
+function getTimeZone() {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+        return "UTC";
+    }
+}
+
 function applyLanguage() {
     const lang = document.getElementById("language").value;
     const t = translations[lang] || translations.ru;
@@ -546,8 +535,10 @@ async function sendMessage() {
     const text = input.value.trim();
 
     if (!text && selectedFiles.length === 0) return;
+    if (button.disabled) return;
 
     const files = [...selectedFiles];
+    const userText = text || "Проанализируй прикреплённые файлы.";
 
     addMessage(text || "Отправлены файлы", "user", files);
 
@@ -563,11 +554,16 @@ async function sendMessage() {
     button.disabled = true;
 
     try {
+        const timeZone = getTimeZone();
+
         let response;
 
         if (files.length > 0) {
             const formData = new FormData();
-            formData.append("message", text || "Проанализируй прикреплённые файлы.");
+
+            formData.append("message", userText);
+            formData.append("history", JSON.stringify(conversationHistory));
+            formData.append("timeZone", timeZone);
 
             files.forEach(file => {
                 formData.append("files", file);
@@ -577,6 +573,7 @@ async function sendMessage() {
                 method: "POST",
                 body: formData
             });
+
         } else {
             response = await fetch(API_URL, {
                 method: "POST",
@@ -584,7 +581,9 @@ async function sendMessage() {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    message: text
+                    message: userText,
+                    history: conversationHistory,
+                    timeZone: timeZone
                 })
             });
         }
@@ -595,18 +594,34 @@ async function sendMessage() {
             throw new Error(data.error || "Ошибка сервера");
         }
 
-        aiMessage.textContent = data.reply || "ИИ не вернул ответ.";
+        const reply = data.reply || "ИИ не вернул ответ.";
+
+        aiMessage.textContent = reply;
+
+        // Сохраняем обе стороны диалога
+        conversationHistory.push({
+            role: "user",
+            text: userText
+        });
+
+        conversationHistory.push({
+            role: "model",
+            text: reply
+        });
+
+        // Не храним бесконечно длинную историю
+        conversationHistory = conversationHistory.slice(-30);
 
     } catch (error) {
         aiMessage.textContent =
             "⚠️ Ошибка: " + error.message +
             "\n\nПроверь подключение к Render и Gemini.";
+    } finally {
+        button.disabled = false;
+
+        document.getElementById("chat").scrollTop =
+            document.getElementById("chat").scrollHeight;
     }
-
-    button.disabled = false;
-
-    document.getElementById("chat").scrollTop =
-        document.getElementById("chat").scrollHeight;
 }
 
 function newChat() {
@@ -616,6 +631,9 @@ function newChat() {
             <p id="welcomeText">Я cheeseAI. Что будем делать сегодня?</p>
         </div>
     `;
+
+    // Новый чат — новая история
+    conversationHistory = [];
 
     selectedFiles = [];
     renderFiles();
