@@ -24,7 +24,6 @@ const upload = multer({
 // WORLD TIME
 function getWorldTime(timeZone) {
     const now = new Date();
-
     let zone = "UTC";
 
     try {
@@ -59,6 +58,7 @@ function getWorldTime(timeZone) {
     };
 }
 
+// ОБЫЧНЫЙ ЧАТ
 app.post("/chat", upload.array("files", 5), async (req, res) => {
     try {
         const message = req.body.message;
@@ -69,10 +69,8 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
             });
         }
 
-        // WORLD TIME
         const worldTime = getWorldTime(req.body.timeZone);
 
-        // История переписки
         let history = [];
 
         if (req.body.history) {
@@ -102,7 +100,6 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 
         const parts = [{ text: message }];
 
-        // Обработка вложений
         for (const file of req.files || []) {
             const mime = file.mimetype || "";
 
@@ -144,12 +141,14 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 
         const response = await ai.models.generateContent({
             model: "gemini-3.5-flash-lite",
-
             contents,
-
             config: {
                 systemInstruction: `
 Ты cheeseAI — дружелюбный ИИ-помощник.
+
+Не здоровайся заново в каждом сообщении.
+Продолжай текущий разговор и учитывай историю.
+Здоровайся только в начале нового разговора.
 
 ТЕКУЩАЯ ДАТА И ВРЕМЯ:
 
@@ -163,9 +162,9 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 3. Не придумывай дату и время.
 4. Учитывай часовой пояс пользователя.
 5. Не утверждай, что знаешь время другого города,
-   если для него не предоставлен часовой пояс.
+если для него не предоставлен часовой пояс.
 6. Если спрашивают сегодняшнюю дату, используй
-   предоставленные данные, а не свои старые знания.
+предоставленные данные, а не свои старые знания.
 `
             }
         });
@@ -176,7 +175,7 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
         });
 
     } catch (error) {
-        console.error("GEMINI ERROR:", error);
+        console.error("GEMINI CHAT ERROR:", error);
 
         res.status(500).json({
             error: error.message || "Ошибка Gemini"
@@ -184,6 +183,79 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
     }
 });
 
+// ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ
+app.post("/generate-image", async (req, res) => {
+    try {
+        const prompt = req.body.prompt;
+
+        if (
+            typeof prompt !== "string" ||
+            !prompt.trim()
+        ) {
+            return res.status(400).json({
+                error: "Напиши, какую картинку создать."
+            });
+        }
+
+        if (prompt.length > 4000) {
+            return res.status(400).json({
+                error: "Слишком длинное описание картинки."
+            });
+        }
+
+        const response = await ai.models.generateContent({
+            model: "gemini-3.1-flash-image",
+            contents: prompt.trim(),
+            config: {
+                responseModalities: ["TEXT", "IMAGE"]
+            }
+        });
+
+        const responseParts =
+            response.candidates?.[0]?.content?.parts || [];
+
+        let image = null;
+        let description = "";
+
+        for (const part of responseParts) {
+            if (part.text) {
+                description += part.text;
+            }
+
+            if (part.inlineData?.data) {
+                image = {
+                    mimeType: part.inlineData.mimeType || "image/png",
+                    data: part.inlineData.data
+                };
+
+                break;
+            }
+        }
+
+        if (!image) {
+            return res.status(500).json({
+                error: description ||
+                    "Gemini не вернул изображение. Попробуй другой запрос."
+            });
+        }
+
+        res.json({
+            success: true,
+            description,
+            image: image.data,
+            mimeType: image.mimeType
+        });
+
+    } catch (error) {
+        console.error("IMAGE GENERATION ERROR:", error);
+
+        res.status(500).json({
+            error: error.message || "Ошибка генерации изображения"
+        });
+    }
+});
+
+// ПРОВЕРКА СЕРВЕРА
 app.get("/", (req, res) => {
     res.send("cheeseAI 2.1 server is running! 🧀");
 });
