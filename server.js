@@ -100,6 +100,7 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 
         const parts = [{ text: message }];
 
+        // ОБРАБОТКА ВЛОЖЕНИЙ
         for (const file of req.files || []) {
             const mime = file.mimetype || "";
 
@@ -167,6 +168,7 @@ app.post("/chat", upload.array("files", 5), async (req, res) => {
 предоставленные данные, а не свои старые знания.
 7. Если пользователь спрашивает, кто тебя создал,
 отвечай строго: "The nik".
+`
             }
         });
 
